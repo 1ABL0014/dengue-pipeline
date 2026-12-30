@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline bioinformático del dengue: regiones candidatas</title>
+<style>
+  :root { --fg:#1d2330; --muted:#5b6474; --accent:#1f6f8b; --bg:#fafbfc; --card:#ffffff; --line:#e3e7ee; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); line-height:1.6; }
+  header { background:var(--accent); color:#fff; padding:2.2rem 1.5rem; }
+  header h1 { margin:0 0 .4rem; font-size:1.7rem; }
+  header p { margin:0; opacity:.92; max-width:60ch; }
+  nav { position:sticky; top:0; background:#fff; border-bottom:1px solid var(--line); padding:.6rem 1.5rem; overflow-x:auto; white-space:nowrap; z-index:2; }
+  nav a { color:var(--accent); text-decoration:none; margin-right:1rem; font-size:.95rem; }
+  main { max-width:900px; margin:0 auto; padding:1.5rem; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:1.2rem 1.4rem; margin:1.1rem 0; }
+  h2 { margin:.2rem 0 .6rem; font-size:1.3rem; color:var(--accent); }
+  h3 { margin:1rem 0 .3rem; font-size:1rem; }
+  code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size:.9rem; }
+  pre { background:#f3f5f9; border:1px solid var(--line); border-radius:6px; padding:.8rem 1rem; overflow-x:auto; }
+  .tag { display:inline-block; background:#eef4f7; color:var(--accent); border-radius:4px; padding:.1rem .5rem; font-size:.85rem; margin-right:.3rem; }
+  .cont { border-left:4px solid #2e8b57; background:#f2faf5; padding:.5rem .8rem; border-radius:4px; margin-top:.6rem; }
+  .reg { border:1px dashed #9aa3b2; padding:.5rem .8rem; border-radius:4px; color:var(--muted); margin-top:.5rem; }
+  table { border-collapse:collapse; width:100%; font-size:.92rem; }
+  th, td { border:1px solid var(--line); padding:.4rem .5rem; text-align:left; vertical-align:top; }
+  th { background:#f3f5f9; }
+  footer { color:var(--muted); font-size:.9rem; padding:1.5rem; text-align:center; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pipeline bioinformático del dengue</h1>
+  <p>Identificación de regiones candidatas en proteínas de DENV-1 a DENV-4 para diagnóstico molecular (ADN/ARN o proteína) y antígeno vacunal, a partir de GenBank/NCBI Virus y GISAID.</p>
+</header>
+
+<nav>
+  <a href="#contexto">Contexto</a>
+  <a href="#instalacion">Instalación</a>
+  <a href="#pasos">Pasos</a>
+  <a href="#resultados">Resultados</a>
+  <a href="#repo">Repositorio</a>
+</nav>
+
+<main>
+
+<section id="contexto">
+  <h2>Contexto</h2>
+  <p>En el Perú se aplica TAK-003 (Qdenga), vacuna tetravalente atenuada de dos dosis. En Brasil, Butantan-DV es una vacuna tetravalente atenuada de dosis única. Como ambas son atenuadas, el pipeline incluye un paso para diferenciar la viremia vacunal de la infección silvestre.</p>
+  <p><span class="tag">Diagnóstico ADN/ARN</span><span class="tag">Diagnóstico por proteína</span><span class="tag">Antígeno vacunal</span></p>
+</section>
+
+<section id="instalacion">
+  <h2>Instalación (conda / mamba)</h2>
+  <p>Cada grupo de herramientas tiene su propio ambiente para evitar conflictos de versiones. No instales nada en <code>base</code>.</p>
+  <pre><code>git clone https://github.com/1ABL0014/dengue-pipeline.git
+cd dengue-pipeline
+bash scripts/setup_envs.sh
+bash scripts/check_envs.sh | tee resultados/versiones.txt</code></pre>
+  <table>
+    <tr><th>Ambiente</th><th>Herramientas</th><th>Pasos</th></tr>
+    <tr><td><code>dengue-base</code></td><td>Python 3.11, pandas, biopython, matplotlib, seaborn</td><td>01, 02, 04, 06, 09</td></tr>
+    <tr><td><code>dengue-align</code></td><td>MAFFT, CD-HIT, seqkit, IQ-TREE 2</td><td>03</td></tr>
+    <tr><td><code>dengue-blast</code></td><td>BLAST+, Entrez Direct, NCBI Datasets</td><td>01, 07</td></tr>
+    <tr><td><code>dengue-struct</code></td><td>FreeSASA, DSSP</td><td>05</td></tr>
+    <tr><td><code>dengue-primers</code></td><td>primer3-py, biopython, pandas</td><td>08</td></tr>
+    <tr><td><code>dengue-workflow</code></td><td>Snakemake (opcional)</td><td>11</td></tr>
+  </table>
+  <div class="reg">Fuera de conda: NetMHCpan, NetMHCIIpan (licencia DTU) y BepiPred-3 (vía IEDB). Ver <a href="https://github.com/1ABL0014/dengue-pipeline/blob/main/INSTALACION.md">INSTALACION.md</a>, Paso I6.</div>
+  <div class="cont"><strong>Continuar:</strong> <code>mamba env list</code> muestra los seis ambientes <code>dengue-*</code>.</div>
+  <div class="reg"><strong>Registro de resultados:</strong> ambientes creados, errores y versiones: ______</div>
+</section>
+
+<section id="pasos">
+  <h2>Pasos del pipeline</h2>
+
+  <h3>00. Criterios y objetivo</h3>
+  <p>Definir si el objetivo es diagnóstico (ADN/ARN o proteína) o vacuna, y fijar umbrales: entropía máxima, cobertura mínima por serotipo (sugerido 95%), longitud de amplicón (80 a 150 pb) y ausencia de homología con el proteoma humano y otros flavivirus.</p>
+  <div class="cont"><strong>Continuar:</strong> ¿el objetivo y los umbrales están aprobados?</div>
+  <div class="reg"><strong>Registro:</strong> ______</div>
+
+  <h3>01. Adquisición de datos</h3>
+  <p>Descargar secuencias completas por serotipo desde NCBI Virus/GenBank (y GISAID si hay acceso), con filtros de país y año, y guardar metadatos y accesiones.</p>
+  <div class="cont"><strong>Continuar:</strong> ¿los conteos por serotipo y país son suficientes?</div>
+  <div class="reg"><strong>Registro:</strong> ______</div>
+
+  <h3>02. Curación</h3>
+  <p>Eliminar secuencias incompletas o con muchas N, quitar duplicados y revisar el sesgo de muestreo por año y país.</p>
+  <div class="cont"><strong>Continuar:</strong> ¿el número final por serotipo y genotipo es adecuado?</div>
+  <div class="reg"><strong>Registro:</strong> ______</div>
+
+  <h3>03. Anotación y alineamiento</h3>
+  <p>Traducir los ORF y alinear por proteína (C, prM, E, NS1 a NS5) con MAFFT, por serotipo.</p>
+  <div class="cont"><strong>Continuar:</strong> ¿los alineamientos están limpios y los marcos de lectura son correctos?</div>
+  <div class="reg"><strong>Registro:</strong> ______</div>
+
+  <h3>04. Conservación y entropía</h3>
+  <p>Calcular la entropía de Shannon por posición, dentro y entre serotipos, en ventanas de 15 a 30 aa o 100 a 200 nt, y estratificar por genotipo.</p>
+  <div class="cont"><strong>Continuar:</strong> ¿hay entre 5 y 10 bloques con buen score?</div>
+  <div class="reg"><strong>Registro:</strong> ______</div>
+
+  <h3>05. Accesibilidad y estructura</h3>
+  <p>Modelar o descargar la estructura de la poliproteína o de la proteína E y calcular la superficie accesible por residuo.</p>
+  <div class="cont"><strong>Continuar:</strong> ¿los bloques seleccionados están expuestos?</div>
+  <div class="reg"><strong>Registro:</strong> ______</div>
+
+  <h3>06. Epítopos B y T (rama vacunal)</h3>
+  <p>Predecir epítopos B (BepiPred-3 o ElliPro) y T (NetMHCpan y NetMHCIIpan). Evitar el péptido de fusión y las regiones de prM como blancos de anticuerpos por el riesgo de dependencia de anticuerpos (ADE).</p>
+  <div class="cont"><strong>Continuar:</strong> ¿hay epítopos que cubran los cuatro serotipos?</div>
+  <div class="reg"><strong>Registro:</strong> ______</div>
+
+  <h3>07. Especificidad y diferenciación vacuna vs silvestre</h3>
+  <p>BLAST contra el proteoma humano y contra Zika, fiebre amarilla, JEV y WNV. Alinear las cepas vacunales para identificar sitios que las distinguen de las cepas silvestres.</p>
+  <div class="cont"><strong>Continuar:</strong> ¿los candidatos no coinciden con las cepas vacunales en sus sitios clave?</div>
+  <div class="reg"><strong>Registro:</strong> ______</div>
+
+  <h3>08. Diseño de primers, sondas y péptidos</h3>
+  <p>Diseñar primers y sondas con Primer3, revisar Tm, horquillas y dímeros, y hacer PCR in silico contra todas las secuencias para estimar la sensibilidad por genotipo.</p>
+  <div class="cont"><strong>Continuar:</strong> ¿la cobertura es mayor al 95% dentro de cada serotipo?</div>
+  <div class="reg"><strong>Registro:</strong> ______</div>
+
+  <h3>09. Scoring y selección</h3>
+  <p>Combinar conservación, accesibilidad, especificidad y cobertura en una tabla con pesos explícitos, y seleccionar de 3 a 5 candidatos.</p>
+  <div class="cont"><strong>Continuar:</strong> ¿se aprueba la lista para validación?</div>
+  <div class="reg"><strong>Registro:</strong> ______</div>
+
+  <h3>10. Validación experimental</h3>
+  <p>Diagnóstico ADN/ARN por RT-qPCR con estándares sintéticos y panel de muestras. Diagnóstico por proteína con ELISA o prueba rápida y curva ROC. Vacuna con inmunogenicidad in vitro y en modelo animal.</p>
+  <div class="cont"><strong>Continuar:</strong> ¿qué candidato entra a validación?</div>
+  <div class="reg"><strong>Registro:</strong> ______</div>
+
+  <h3>11. Documentación</h3>
+  <p>Registrar cada paso en Notion como bitácora, generar el documento final y usarlo como base de este repositorio y de un artículo si corresponde.</p>
+  <div class="cont"><strong>Continuar:</strong> ¿se cierra el documento y se congelan las versiones de datos?</div>
+  <div class="reg"><strong>Registro:</strong> ______</div>
+</section>
+
+<section id="resultados">
+  <h2>Resultados</h2>
+  <p>Las figuras, tablas y versiones de herramientas se guardan en <code>resultados/imagenes/</code> y se enlazan desde cada paso del repositorio.</p>
+</section>
+
+<section id="repo">
+  <h2>Repositorio</h2>
+  <p><a href="https://github.com/1ABL0014/dengue-pipeline">github.com/1ABL0014/dengue-pipeline</a></p>
+  <p>Datos crudos de GISAID no se redistribuyen. Se registran accesiones y metadatos. Licencia pendiente de definir por el autor.</p>
+</section>
+
+</main>
+<footer>Documento del pipeline. Actualizar al completar cada paso.</footer>
+</body>
+</html>
